@@ -10,6 +10,7 @@ st.title("📚 Applied AI Study Assistant (RAG)")
 api_key = st.sidebar.text_input("Enter Gemini API Key", type="password")
 uploaded_pdf = st.file_uploader("Upload study notes or textbook chapter (PDF)", type="pdf")
 
+
 def extract_chunks(pdf_file, chunk_size=800, overlap=150):
     reader = PdfReader(pdf_file)
     chunks = []
@@ -21,16 +22,24 @@ def extract_chunks(pdf_file, chunk_size=800, overlap=150):
                 chunks.append({"page": page_num, "text": chunk})
     return chunks
 
-def build_faiss_index(client, chunks):
+
+def build_faiss_index(client, chunks, batch_size=50):
     texts = [c["text"] for c in chunks]
-    res = client.models.embed_content(
-        model="gemini-embedding-001",
-        contents=texts
-    )
-    embeddings = np.array([e.values for e in res.embeddings], dtype="float32")
+    all_embeddings = []
+
+    for i in range(0, len(texts), batch_size):
+        batch = texts[i:i + batch_size]
+        res = client.models.embed_content(
+            model="gemini-embedding-001",
+            contents=batch
+        )
+        all_embeddings.extend([e.values for e in res.embeddings])
+
+    embeddings = np.array(all_embeddings, dtype="float32")
     index = faiss.IndexFlatL2(embeddings.shape[1])
     index.add(embeddings)
     return index
+
 
 if uploaded_pdf and api_key:
     client = genai.Client(api_key=api_key)
@@ -38,6 +47,9 @@ if uploaded_pdf and api_key:
     if "index" not in st.session_state or st.session_state.get("file_name") != uploaded_pdf.name:
         with st.spinner("Indexing document with FAISS vector embeddings..."):
             chunks = extract_chunks(uploaded_pdf)
+            if not chunks:
+                st.error("⚠️ No readable text found in this PDF. It appears to be a scanned image or empty file. Please upload a PDF with selectable text.")
+                st.stop()
             st.session_state.chunks = chunks
             st.session_state.index = build_faiss_index(client, chunks)
             st.session_state.file_name = uploaded_pdf.name
@@ -51,7 +63,8 @@ if uploaded_pdf and api_key:
                 contents=[question]
             )
             q_vec = np.array([q_res.embeddings[0].values], dtype="float32")
-            _, indices = st.session_state.index.search(q_vec, k=3)
+            k = min(3, len(st.session_state.chunks))
+            _, indices = st.session_state.index.search(q_vec, k=k)
             retrieved = [st.session_state.chunks[i] for i in indices[0]]
 
             context = "\n\n".join([f"[Page {r['page']}] {r['text']}" for r in retrieved])
