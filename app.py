@@ -36,7 +36,8 @@ def build_faiss_index(client, chunks, batch_size=50):
         all_embeddings.extend([e.values for e in res.embeddings])
 
     embeddings = np.array(all_embeddings, dtype="float32")
-    index = faiss.IndexFlatL2(embeddings.shape[1])
+    dim = embeddings.shape[1]
+    index = faiss.IndexFlatL2(dim)
     index.add(embeddings)
     return index
 
@@ -77,7 +78,7 @@ Context:
 Question: {question}"""
 
             answer = client.models.generate_content(
-                model="gemini-2.5-flash",
+                model="gemini-3.5-flash-lite",
                 contents=prompt
             )
             st.markdown("### Answer")
